@@ -56,6 +56,8 @@ Under 960px the panes stack with a **Cues / Output** switch; jumping to a cue fr
 
 Drop or pick several files at once to convert them together. Each file's format is detected independently, per-file errors (unsupported type, over 10 MB, malformed content) are shown inline without affecting the others, and the successful conversions download as a single ZIP archive (`captionstack-<count>-files-<format>.zip`). The archive is built in the browser with a dependency-free ZIP writer (`src/converter/zip.ts`).
 
+Each file is also checked with the same quality analyzer used in the editor. Review its warning and error counts and inspect flagged cues without leaving the batch. Warnings do not block conversion, but invalid time ranges do; those files are left out until corrected. Batch checks never change caption text. Optionally include a CSV quality report in the ZIP; spreadsheet formula-like values are escaped. Files, checks, and the report stay on your device.
+
 ## Editing cues
 
 The editor is always open in the workspace's left pane:
