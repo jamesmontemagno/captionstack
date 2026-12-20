@@ -274,6 +274,8 @@ function App({ pathname = '/' }: AppProps) {
   const batch = useBatch()
   const isBatch = batch.items.length > 0
   const [isZipping, setIsZipping] = useState(false)
+  const [includeQualityReport, setIncludeQualityReport] = useState(false)
+  const [batchExportFailures, setBatchExportFailures] = useState<Array<{ filename: string; error: string }>>([])
 
   // One file takes the single-file path with editing; two or more become a batch.
   const { addFiles } = batch
@@ -287,6 +289,7 @@ function App({ pathname = '/' }: AppProps) {
       setLoaded(null)
       setOriginalFile(null)
       setError('')
+      setBatchExportFailures([])
       addFiles(files)
       return
     }
@@ -294,18 +297,21 @@ function App({ pathname = '/' }: AppProps) {
   }, [addFiles, isBatch, processFile])
 
   const handleBatchDownload = async () => {
-    if (batch.readyCount === 0 || isZipping) return
+    if (batch.readyCount === 0 || batch.isReading || isZipping) return
     setIsZipping(true)
+    setBatchExportFailures([])
+    setError('')
     try {
-      const blob = await buildBatchZip(batch.items, outputFormat)
-      const url = URL.createObjectURL(blob)
+      const result = await buildBatchZip(batch.items, outputFormat, includeQualityReport)
+      const url = URL.createObjectURL(result.blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = zipFileName(outputFormat, batch.readyCount)
+      link.download = zipFileName(outputFormat, Math.max(0, batch.readyCount - result.failures.length))
       document.body.appendChild(link)
       link.click()
       link.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 0)
+      setBatchExportFailures(result.failures)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'The ZIP archive could not be prepared.')
     } finally {
@@ -874,8 +880,18 @@ function App({ pathname = '/' }: AppProps) {
                 items={batch.items}
                 isDragging={isDragging}
                 onAddMore={() => inputRef.current?.click()}
-                onRemove={batch.removeItem}
-                onClear={() => { batch.clear(); setError(''); if (inputRef.current) inputRef.current.value = '' }}
+                onRemove={(id) => {
+                  batch.removeItem(id)
+                  setBatchExportFailures([])
+                  if (batch.items.length === 1) setIncludeQualityReport(false)
+                }}
+                onClear={() => {
+                  batch.clear()
+                  setIncludeQualityReport(false)
+                  setBatchExportFailures([])
+                  setError('')
+                  if (inputRef.current) inputRef.current.value = ''
+                }}
                 onDragEnter={() => setIsDragging(true)}
                 onDragLeave={() => setIsDragging(false)}
                 onDrop={(files) => { setIsDragging(false); handleFiles(files) }}
@@ -999,7 +1015,7 @@ function App({ pathname = '/' }: AppProps) {
                 <div className="stats">
                   <span><strong>{batch.readyCount}</strong> ready</span>
                   <span><strong>{batch.items.filter((item) => item.status === 'reading').length}</strong> reading</span>
-                  <span><strong>{batch.errorCount}</strong> failed</span>
+                  <span><strong>{batch.errorCount}</strong> need attention</span>
                 </div>
               </div>
               {batch.errorCount > 0 && (
@@ -1007,6 +1023,27 @@ function App({ pathname = '/' }: AppProps) {
                   {batch.errorCount === 1 ? 'One file' : `${batch.errorCount} files`} couldn’t be converted and will be left out of the archive. The other files are unaffected.
                 </p>
               )}
+              {batchExportFailures.length > 0 && (
+                <div className="warning-message batch-export-failures" role="status">
+                  <strong>Some files were skipped during export:</strong>
+                  <ul>
+                    {batchExportFailures.map((failure) => (
+                      <li key={`${failure.filename}-${failure.error}`}><strong>{failure.filename}:</strong> {failure.error}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <label className="batch-quality-export">
+                <input
+                  type="checkbox"
+                  checked={includeQualityReport}
+                  onChange={(event) => setIncludeQualityReport(event.target.checked)}
+                />
+                <span>
+                  <strong>Include quality report CSV in ZIP</strong>
+                  <small>Optional. Generated locally; flagged cue text and timing stay on this device.</small>
+                </span>
+              </label>
               <div className="download-row">
                 <label htmlFor="zip-name">Archive</label>
                 <div className="filename-input is-readonly">
